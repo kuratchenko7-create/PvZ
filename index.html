@@ -12,6 +12,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.5.13/vue.global.js" defer></script>
   <script src="js/storage.js" defer></script>
   <script src="js/chart.js" defer></script>
+  <script src="js/router.js" defer></script>
   <script src="js/app.js" defer></script>
 </head>
 <body>
@@ -20,11 +21,8 @@
     <h1>Трекер витрат</h1>
     <nav>
       <ul>
-        <li><a href="#balance-summary">Підсумковий баланс</a></li>
-        <li><a href="#add-transaction">Додати операцію</a></li>
-        <li><a href="#history">Історія операцій</a></li>
-        <li><a href="#api-history">Операції з сервера</a></li>
-        <li><a href="#converter">Конвертер валют</a></li>
+        <li><a href="#/" data-link>Останні операції</a></li>
+        <li><a href="#/stats" data-link>Статистика</a></li>
       </ul>
     </nav>
   </header>
@@ -50,11 +48,12 @@
       </dl>
     </section>
 
-    <main>
+    <main id="page">
 
       <p class="status status--error" role="alert" v-if="storageError">{{ storageError }}</p>
       <p class="status" role="status" v-if="storageNotice">{{ storageNotice }}</p>
 
+      <template v-if="page.name === 'home'">
       <section id="add-transaction">
         <h2>{{ editingId !== null ? 'Редагувати операцію' : 'Додати операцію' }}</h2>
         <form id="transaction-form" class="transaction-form" action="#" method="post" @submit.prevent="addTransaction">
@@ -99,21 +98,23 @@
       </section>
 
       <section id="history" aria-labelledby="history-title">
-        <h2 id="history-title">Операції</h2>
+        <h2 id="history-title">Останні операції</h2>
 
         <p class="status" v-if="storageLoading">Завантаження з бази…</p>
         <p class="status" v-else-if="transactions.length === 0">Поки що немає жодної операції. Додайте першу через форму вище.</p>
+        <p class="status" v-else-if="transactions.length > recentTransactions.length">Показано {{ recentTransactions.length }} з {{ transactions.length }} операцій.</p>
 
         <ul id="transactions-list" class="transactions" v-if="transactions.length > 0">
           <li
             is="vue:expense-row"
-            v-for="transaction in sortedTransactions"
+            v-for="transaction in recentTransactions"
             :key="transaction.id"
             :amount="transaction.amount"
             :type="transaction.type"
             :category="transaction.category"
             :date="transaction.date"
             editable
+            category-link
             @edit="startEdit(transaction)"
             @remove="removeTransaction(transaction.id)"
           ></li>
@@ -174,19 +175,60 @@
           <p id="converter-result" class="status" :class="{ 'status--error': converterError }" aria-live="polite">{{ converterResult }}</p>
         </form>
       </section>
-    </main>
+      </template>
 
-    <aside class="category-summary" aria-labelledby="categories-title">
-      <h2 id="categories-title">Витрати за категоріями</h2>
-      <canvas class="expense-chart" ref="chartCanvas" width="480" height="480" role="img" :aria-label="chartLabel"></canvas>
-      <ul class="category-list" v-if="expensesByCategory.length > 0">
-        <li v-for="item in expensesByCategory" :key="item.category">
-          <span class="tag" :class="item.tagClass" :style="{ '--swatch': item.color }">{{ item.category }}</span>
-          <span class="amount amount--expense">−{{ formatMoney(item.total) }}</span>
-        </li>
-      </ul>
-      <p class="status" v-else>Витрат поки немає.</p>
-    </aside>
+      <section id="category" aria-labelledby="category-title" v-else-if="page.name === 'category'">
+        <h2 id="category-title">Витрати: {{ page.params.category }}</h2>
+
+        <p class="status" v-if="storageLoading">Завантаження з бази…</p>
+        <template v-else-if="categoryTransactions.length > 0">
+          <p class="category-total">
+            {{ categoryTransactions.length }} операцій на суму
+            <span class="amount amount--expense">−{{ formatMoney(categoryTotal) }}</span>
+          </p>
+          <ul class="transactions">
+            <li
+              is="vue:expense-row"
+              v-for="transaction in categoryTransactions"
+              :key="transaction.id"
+              :amount="transaction.amount"
+              :type="transaction.type"
+              :category="transaction.category"
+              :date="transaction.date"
+              @remove="removeTransaction(transaction.id)"
+            ></li>
+          </ul>
+        </template>
+        <p class="status" v-else>У категорії «{{ page.params.category }}» витрат немає.</p>
+
+        <p class="page-links">
+          <a href="#/stats" data-link>← Усі категорії</a>
+          <a href="#/" data-link>На головну</a>
+        </p>
+      </section>
+
+      <section id="stats" class="category-summary" aria-labelledby="stats-title" v-else-if="page.name === 'stats'">
+        <h2 id="stats-title">Витрати за категоріями</h2>
+        <div class="stats-grid">
+          <canvas class="expense-chart" :ref="setChartCanvas" width="480" height="480" role="img" :aria-label="chartLabel"></canvas>
+          <ul class="category-list" v-if="expensesByCategory.length > 0">
+            <li v-for="item in expensesByCategory" :key="item.category">
+              <a class="tag" :class="item.tagClass" :style="{ '--swatch': item.color }" :href="item.href" data-link>{{ item.category }}</a>
+              <span class="category-list__meta">{{ item.count }} оп. · {{ item.percent }}%</span>
+              <span class="amount amount--expense">−{{ formatMoney(item.total) }}</span>
+            </li>
+          </ul>
+          <p class="status" v-else-if="storageLoading">Завантаження з бази…</p>
+          <p class="status" v-else>Витрат поки немає.</p>
+        </div>
+      </section>
+
+      <section id="not-found" aria-labelledby="not-found-title" v-else-if="page.name === 'not-found'">
+        <h2 id="not-found-title">Сторінку не знайдено</h2>
+        <p>За адресою, яку ви відкрили, нічого немає.</p>
+        <p class="page-links"><a href="#/" data-link>На головну</a></p>
+      </section>
+    </main>
   </div>
 
   <footer>

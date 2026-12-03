@@ -29,6 +29,12 @@ function formatMoney(value) {
   return `${value.toFixed(2)} грн`;
 }
 
+function categoryHref(category) {
+  return `#/category/${encodeURIComponent(category)}`;
+}
+
+const RECENT_LIMIT = 10;
+
 const ExpenseRow = {
   props: {
     amount: { type: Number, required: true },
@@ -36,9 +42,13 @@ const ExpenseRow = {
     category: { type: String, required: true },
     date: { type: String, default: '' },
     editable: { type: Boolean, default: false },
+    categoryLink: { type: Boolean, default: false },
   },
   emits: ['remove', 'edit'],
   computed: {
+    categoryHref() {
+      return categoryHref(this.category);
+    },
     formattedDate() {
       return this.date ? new Date(`${this.date}T00:00`).toLocaleDateString('uk-UA') : '';
     },
@@ -55,7 +65,7 @@ const ExpenseRow = {
     <li class="transaction-item" :class="type === 'дохід' ? 'income' : 'expense'">
       <div class="transaction-item__row">
         <span class="transaction-item__text">
-          {{ amount }} грн ({{ type }}, {{ category }})
+          {{ amount }} грн ({{ type }}, <a v-if="categoryLink && type === 'витрата'" :href="categoryHref" data-link>{{ category }}</a><template v-else>{{ category }}</template>)
           <time v-if="date" class="transaction-item__date" :datetime="date">{{ formattedDate }}</time>
         </span>
         <span class="transaction-item__actions">
@@ -74,6 +84,7 @@ const app = Vue.createApp({
     return {
       // Крок 9. Масив заповнюється з IndexedDB (getAllItems), а не з жорстко заданих даних.
       transactions: [],
+      page: { name: '', params: {} },
       newTransaction: emptyTransaction(),
       editingId: null,
       storageMode: 'idb', // 'idb' або 'local' (запасний варіант, якщо IndexedDB недоступна)
@@ -106,6 +117,18 @@ const app = Vue.createApp({
         (a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id,
       );
     },
+    recentTransactions() {
+      return this.sortedTransactions.slice(0, RECENT_LIMIT);
+    },
+    categoryTransactions() {
+      const category = (this.page.params.category || '').toLowerCase();
+      return this.sortedTransactions.filter(
+        (t) => t.type === 'витрата' && t.category.toLowerCase() === category,
+      );
+    },
+    categoryTotal() {
+      return this.categoryTransactions.reduce((sum, { amount }) => sum + amount, 0);
+    },
     totalIncome() {
       return this.transactions
         .filter(({ type }) => type === 'дохід')
@@ -133,16 +156,21 @@ const app = Vue.createApp({
       const totals = this.transactions
         .filter(({ type }) => type === 'витрата')
         .reduce((acc, { category, amount }) => {
-          acc[category] = (acc[category] || 0) + amount;
+          acc[category] = acc[category] || { total: 0, count: 0 };
+          acc[category].total += amount;
+          acc[category].count += 1;
           return acc;
         }, {});
 
       return Object.entries(totals)
-        .map(([category, total]) => {
+        .map(([category, { total, count }]) => {
           const tagClass = CATEGORY_TAGS[category.toLowerCase()] || 'tag--other';
           return {
             category,
             total,
+            count,
+            percent: Math.round((total / this.totalExpense) * 100),
+            href: categoryHref(category),
             tagClass,
             color: categoryColor(category, tagClass),
           };
@@ -153,19 +181,34 @@ const app = Vue.createApp({
       if (this.expensesByCategory.length === 0) {
         return 'Діаграма витрат за категоріями: витрат немає';
       }
-      const parts = this.expensesByCategory.map(({ category, total }) => (
-        `${category} — ${Math.round((total / this.totalExpense) * 100)}%`
-      ));
+      const parts = this.expensesByCategory.map(({ category, percent }) => `${category} — ${percent}%`);
       return `Діаграма витрат за категоріями: ${parts.join(', ')}`;
     },
   },
   watch: {
     expensesByCategory(items) {
-      this.chart.update(items);
+      if (this.chart) {
+        this.chart.update(items);
+      }
     },
   },
   methods: {
     formatMoney,
+
+    showPage(name, title, params = {}) {
+      this.page = { name, params };
+      document.title = `${title} — Трекер кишенькових витрат`;
+    },
+
+    setChartCanvas(canvas) {
+      if (canvas && !this.chart) {
+        this.chart = new PieChart(canvas);
+        this.chart.update(this.expensesByCategory);
+      } else if (!canvas && this.chart) {
+        this.chart.destroy();
+        this.chart = null;
+      }
+    },
 
     // Крок 9 + 11. Відкриття бази, міграція і перше завантаження списку.
     async initStorage() {
@@ -362,13 +405,33 @@ const app = Vue.createApp({
     },
   },
   mounted() {
-    this.chart = new PieChart(this.$refs.chartCanvas);
     this.initStorage();
     this.loadData();
   },
-  beforeUnmount() {
-    this.chart.destroy();
-  },
 });
 
-app.mount('#app');
+const vm = app.mount('#app');
+
+function homeView() {
+  vm.showPage('home', 'Останні операції');
+}
+
+function categoryView({ category }) {
+  vm.showPage('category', `Категорія «${category}»`, { category });
+}
+
+function statsView() {
+  vm.showPage('stats', 'Статистика');
+}
+
+function notFoundView() {
+  vm.showPage('not-found', 'Сторінку не знайдено');
+}
+
+const routes = [
+  { path: '/', view: homeView },
+  { path: '/category/:category', view: categoryView },
+  { path: '/stats', view: statsView },
+];
+
+initRouter(routes, notFoundView);
