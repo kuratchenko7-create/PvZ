@@ -1,6 +1,6 @@
 // Обрано Vue: шаблони пишуться прямо в наявному HTML, а браузеру не потрібна компіляція JSX через Babel.
 
-const API_URL = 'https://jsonplaceholder.typicode.com/comments?postId=2';
+const API_URL = '/api/transactions';
 const CONVERTER_URL = 'https://api.frankfurter.dev/v1/latest';
 
 // Функцію renderTransactions із практикуму 7 видалено: список тепер рендерить компонент ExpenseRow через v-for.
@@ -94,6 +94,8 @@ const app = Vue.createApp({
       apiTransactions: [],
       apiLoading: false,
       apiError: '',
+      apiCategory: '',
+      apiCategories: Object.keys(CATEGORY_TAGS),
       converter: { amount: '', from: 'USD', to: 'EUR' },
       converterLoading: false,
       converterResult: '',
@@ -352,7 +354,8 @@ const app = Vue.createApp({
       this.apiError = '';
 
       try {
-        const response = await fetch(API_URL);
+        const url = this.apiCategory ? `${API_URL}?category=${encodeURIComponent(this.apiCategory)}` : API_URL;
+        const response = await fetch(url);
 
         if (!response.ok) {
           throw new Error(`Помилка HTTP: ${response.status} ${response.statusText}`);
@@ -361,15 +364,9 @@ const app = Vue.createApp({
         const data = await response.json();
         console.log(data);
 
-        this.apiTransactions = data.map(({ id, name, body }) => ({
-          id,
-          amount: id * 10,
-          type: 'витрата',
-          category: name,
-          comment: body,
-        }));
+        this.apiTransactions = data;
       } catch (error) {
-        this.apiError = 'Не вдалося завантажити операції. Перевірте з\'єднання з інтернетом і натисніть «Оновити».';
+        this.apiError = 'Не вдалося завантажити операції. Перевірте, чи запущено сервер, і натисніть «Оновити».';
         console.error('Помилка завантаження операцій:', error);
       } finally {
         this.apiLoading = false;

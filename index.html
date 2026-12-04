@@ -123,6 +123,11 @@
 
       <section id="api-history" aria-labelledby="api-history-title">
         <h2 id="api-history-title">Операції з сервера</h2>
+        <label for="api-category">Категорія:</label>
+        <select id="api-category" v-model="apiCategory" @change="loadData">
+          <option value="">Усі</option>
+          <option v-for="category in apiCategories" :key="category" :value="category">{{ category }}</option>
+        </select>
         <button type="button" id="reload-button" class="button" :disabled="apiLoading" @click="loadData">Оновити</button>
         <p id="api-status" class="status" v-if="apiLoading">Завантаження…</p>
         <p id="api-error" class="status status--error" role="alert" v-if="apiError">{{ apiError }}</p>
